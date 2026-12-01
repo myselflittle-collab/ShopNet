@@ -504,3 +504,92 @@ export function getFoliage(): THREE.CanvasTexture | null {
   extraCache.set("foliage", t);
   return t;
 }
+
+const reliefCache = new Map<string, { map: THREE.CanvasTexture; normalMap: THREE.CanvasTexture }>();
+
+/**
+ * Sculpted 3D wall panels for the wall behind each boutique's screen: a colour map with baked
+ * top-light shading plus a matching normal map, so the relief reads under any lighting.
+ *  women: tufted quilted diamonds with button points · men: faceted pyramid studs in smoked bronze
+ * Each texture tile covers 1.4 m of wall.
+ */
+export function getReliefWall(gender: "women" | "men") {
+  if (typeof document === "undefined") return null;
+  const hit = reliefCache.get(gender);
+  if (hit) return hit;
+  const N = 512;
+  const h = new Float32Array(N * N);
+  const clamp = (x: number) => Math.min(1, Math.max(0, x));
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      let v: number;
+      if (gender === "women") {
+        // diamond lattice: 4 diamonds across the tile
+        const c = 128;
+        const a = ((x + y) % c) / c; // 0..1 across the diamond
+        const b = ((((x - y) % c) + c) % c) / c;
+        const ua = a * 2 - 1;
+        const ub = b * 2 - 1;
+        const pillow = (1 - ua * ua) * (1 - ub * ub);
+        v = Math.pow(pillow, 0.55);
+        // button tufts where the seams cross
+        const da = Math.min(a, 1 - a);
+        const db = Math.min(b, 1 - b);
+        const t = Math.hypot(da, db);
+        if (t < 0.07) v = Math.max(v, 0.35 * (1 - t / 0.07));
+      } else {
+        // faceted pyramid studs (classic 3D wall panels): 4 × 4 per tile
+        const c = 128;
+        const u = ((x % c) / c) * 2 - 1;
+        const w = ((y % c) / c) * 2 - 1;
+        v = 1 - Math.max(Math.abs(u), Math.abs(w));
+        v = Math.min(1, v * 1.15);
+      }
+      h[y * N + x] = v;
+    }
+  }
+  const at = (x: number, y: number) => h[((y + N) % N) * N + ((x + N) % N)];
+  const base = gender === "women" ? [233, 214, 200] : [118, 108, 98];
+  const col = document.createElement("canvas");
+  const nrm = document.createElement("canvas");
+  col.width = col.height = nrm.width = nrm.height = N;
+  const cg = col.getContext("2d")!;
+  const ng = nrm.getContext("2d")!;
+  const ci = cg.createImageData(N, N);
+  const ni = ng.createImageData(N, N);
+  const strength = 5;
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const dx = (at(x + 1, y) - at(x - 1, y)) * strength;
+      const dy = (at(x, y + 1) - at(x, y - 1)) * strength;
+      let nx = -dx;
+      let ny = dy; // canvas y grows down, texture v grows up
+      let nz = 1;
+      const l = Math.hypot(nx, ny, nz);
+      nx /= l;
+      ny /= l;
+      nz /= l;
+      const i = (y * N + x) * 4;
+      ni.data[i] = (nx * 0.5 + 0.5) * 255;
+      ni.data[i + 1] = (ny * 0.5 + 0.5) * 255;
+      ni.data[i + 2] = (nz * 0.5 + 0.5) * 255;
+      ni.data[i + 3] = 255;
+      // light from above and slightly left
+      const lit = clamp(nx * -0.3 + ny * 0.62 + nz * 0.72);
+      const ao = 0.72 + 0.28 * at(x, y);
+      const k = (0.62 + 0.5 * lit) * ao;
+      ci.data[i] = Math.min(255, base[0] * k);
+      ci.data[i + 1] = Math.min(255, base[1] * k);
+      ci.data[i + 2] = Math.min(255, base[2] * k);
+      ci.data[i + 3] = 255;
+    }
+  }
+  cg.putImageData(ci, 0, 0);
+  ng.putImageData(ni, 0, 0);
+  const map = makeCanvasTexture(col, 1, 1);
+  const normalMap = makeCanvasTexture(nrm, 1, 1);
+  normalMap.colorSpace = THREE.NoColorSpace;
+  const out = { map, normalMap };
+  reliefCache.set(gender, out);
+  return out;
+}

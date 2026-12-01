@@ -2,11 +2,13 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
-import { CORE_D, FRONT_D, MALL } from "@/lib/config/mall";
+import { FRONT_D, MALL } from "@/lib/config/mall";
 import { PATH_BOUNDS, PATH_LENGTH, PLAZA, pointAt } from "@/lib/config/path";
 import { WALLS, leftEdge, rightEdge, type WallKind, type WallRun } from "@/lib/config/architecture";
-import { mergeGeometries, placements, stripGeometry, sweptBox, wallGeometry } from "./ribbons";
-import { Foliage } from "./Foliage";
+import { mergeGeometries, placements, stripGeometry, wallGeometry } from "./ribbons";
+import { Seating, type SeatingRun } from "./Seating";
+import { LedStrips } from "./LedStrips";
+import { EntranceAds } from "./EntranceAds";
 import { getFlutedStone, getPolishedStoneTexture, getShopnetWallpaper, getStoreWallpaper } from "./materialTextures";
 
 const H = MALL.ceiling;
@@ -48,9 +50,6 @@ function useMaterials() {
         core: new THREE.MeshStandardMaterial({ map: fluted, color: "#ffffff", roughness: 0.48, envMapIntensity: 0.6 }),
         plaza: new THREE.MeshStandardMaterial({ map: fluted, color: "#f6efe3", roughness: 0.42, envMapIntensity: 0.7 }),
       } as Record<WallKind, THREE.MeshStandardMaterial>,
-      // seamless stone (the limestone wall finish has a gradient that shows a seam when it repeats)
-      planter: new THREE.MeshStandardMaterial({ map: stone, color: "#d8cdbd", roughness: 0.4, envMapIntensity: 0.6 }),
-      hedge: new THREE.MeshStandardMaterial({ color: "#1d2a17", roughness: 1 }),
       pillar: new THREE.MeshStandardMaterial({ map: fluted, color: "#fbf6ee", roughness: 0.4, envMapIntensity: 0.7 }),
     };
   }, []);
@@ -62,10 +61,10 @@ export function Shell() {
   const L = PATH_LENGTH;
 
   const floor = useDisposable(() => stripGeometry(0, L, leftEdge, rightEdge, 0, { uvScale: 3 }));
-  const walkway = useDisposable(() => stripGeometry(0, L, () => 1.82, () => -1.82, 0.002, { uvScale: 3 }));
+  const walkway = useDisposable(() => stripGeometry(0, L, () => 1.82, () => -1.82, 0.004, { uvScale: 3 }));
   const inlays = useDisposable(() => {
-    const a = stripGeometry(0, L, () => 1.87, () => 1.82, 0.004, { step: 0.2 });
-    const b = stripGeometry(0, L, () => -1.82, () => -1.87, 0.004, { step: 0.2 });
+    const a = stripGeometry(0, L, () => 1.87, () => 1.82, 0.008, { step: 0.2 });
+    const b = stripGeometry(0, L, () => -1.82, () => -1.87, 0.008, { step: 0.2 });
     return mergeTwo(a, b);
   });
   const ceiling = useDisposable(() => stripGeometry(0, L, leftEdge, rightEdge, H, { facing: "down", uvScale: 3 }));
@@ -89,6 +88,8 @@ export function Shell() {
       ))}
       <AtriumEdge materials={m} />
       <Entrances materials={m} />
+      <LedStrips />
+      <EntranceAds />
     </group>
   );
 }
@@ -146,23 +147,19 @@ function WallPiece({ run, materials: m }: { run: WallRun; materials: Mats }) {
   );
 }
 
-/** The 1.344 m atrium edge: printed-stone pillars every 5.6 m and a clipped boxwood planter between them. */
+/** The 1.344 m atrium edge: printed-stone pillars every 5.6 m with lounge seating between them. */
 function AtriumEdge({ materials: m }: { materials: Mats }) {
-  const runs = useMemo(() => {
+  const runs = useMemo<SeatingRun[]>(() => {
     const [, foyerEnd, , , , , exitStart] = PATH_BOUNDS;
     return [
-      { s0: foyerEnd + 1.9, s1: PLAZA.start - 0.4, sign: -1 },
-      { s0: PLAZA.end + 0.6, s1: exitStart - 0.8, sign: 1 },
+      { s0: foyerEnd + 1.9, s1: PLAZA.start - 0.4, sign: -1, palette: "rose" },
+      { s0: PLAZA.end + 0.6, s1: exitStart - 0.8, sign: 1, palette: "cognac" },
     ];
   }, []);
 
-  // A real planter: limestone body, a bronze-brass capping with thickness, a dark soil/hedge core,
-  // all closed with end caps so no edge is ever open.
-  const planterBody = useDisposable(() => mergeMany(runs.map((r) => sweptBox(r.s0, r.s1, r.sign * 2.26, r.sign * (CORE_D - 0.01), 0, 0.5, { uScale: 3.8 }))));
-  const planterCap = useDisposable(() => mergeMany(runs.map((r) => sweptBox(r.s0 - 0.03, r.s1 + 0.03, r.sign * 2.22, r.sign * (CORE_D - 0.01), 0.5, 0.545))));
-  const hedgeCore = useDisposable(() => mergeMany(runs.map((r) => sweptBox(r.s0 + 0.12, r.s1 - 0.12, r.sign * 2.5, r.sign * (CORE_D - 0.05), 0.545, 0.84))));
-
-  const pillars = useMemo(() => runs.flatMap((r) => placements(r.s0, r.s1, () => r.sign * 2.78, 5.6)), [runs]);
+  const perRun = useMemo(() => runs.map((r) => placements(r.s0, r.s1, () => r.sign * 2.78, 5.6)), [runs]);
+  const pillars = useMemo(() => perRun.flat(), [perRun]);
+  const pillarS = useMemo(() => perRun.map((list) => list.map((p) => p.s)), [perRun]);
   const shaft = useRef<THREE.InstancedMesh>(null);
   const ring = useRef<THREE.InstancedMesh>(null);
   const shaftGeo = useDisposable(() => new THREE.CylinderGeometry(0.22, 0.22, H, 24, 1, true));
@@ -186,19 +183,13 @@ function AtriumEdge({ materials: m }: { materials: Mats }) {
 
   return (
     <group>
-      <mesh geometry={planterBody} material={m.planter} />
-      <mesh geometry={planterCap} material={m.brass} />
-      <mesh geometry={hedgeCore} material={m.hedge} />
-      <Foliage runs={runs} />
+      <Seating runs={runs} pillarS={pillarS} />
       <instancedMesh ref={shaft} args={[shaftGeo, m.pillar, pillars.length]} />
       <instancedMesh ref={ring} args={[ringGeo, m.brass, pillars.length * 2]} />
     </group>
   );
 }
 
-function mergeMany(list: THREE.BufferGeometry[]) {
-  return list.reduce((a, b) => mergeTwo(a, b));
-}
 
 /** Glass entrance and exit with daylight beyond, framed in bronze; the walkway is never blocked inside. */
 function Entrances({ materials: m }: { materials: Mats }) {

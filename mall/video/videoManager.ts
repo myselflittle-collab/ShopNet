@@ -10,9 +10,9 @@ import { SCREEN_WIDTH } from "./campaignOverlay";
  *
  *  DORMANT  static offline poster only; video element unloaded, texture disposed, references dropped
  *  READY    video loaded with its first frame decoded, paused — no texture uploads
- *  PLAYING  the featured store only
+ *  PLAYING  the store the customer is at, its neighbours either side, and the screen being looked at
  *
- * Caps (they include grace and pre-warm slots): PLAYING 1 everywhere, READY 2 on desktop, 1 on phones.
+ * Caps: PLAYING 3 (4 when the looked-at screen is further away), READY 2 on desktop, 1 on phones.
  * The featured store is the screen the customer is actually looking at (visible fraction, size on
  * screen, facing angle, centrality). Path position is only a tie-breaker.
  * Everything pauses while the 2D shop is open or the tab is hidden.
@@ -184,6 +184,22 @@ const manager = {
   lastEval: 0,
 };
 
+const PLAYING_CAP = 4;
+
+/** The boutique whose frontage is nearest to path position s (within 9 m), or null in the foyer / plaza gaps. */
+function nearestStore(s: number): PlacedSection | null {
+  let best: PlacedSection | null = null;
+  let bestD = 9;
+  for (const x of SECTIONS) {
+    const d = s < x.s0 ? x.s0 - s : s > x.s1 ? s - x.s1 : 0;
+    if (d < bestD || (d === bestD && best && Math.abs(x.sMid - s) < Math.abs(best.sMid - s))) {
+      bestD = d;
+      best = x;
+    }
+  }
+  return best;
+}
+
 const forward = new THREE.Vector3();
 const eye = new THREE.Vector3();
 
@@ -247,23 +263,24 @@ export function updateVideos(
     manager.challenger = null;
   }
 
-  // READY order: next visible candidate, next store in the direction of travel, previous featured (grace).
+  // PLAYING: the store the customer is standing at, plus the stores either side of it in the same row,
+  // so a neighbour's screen seen from inside a boutique is never a frozen poster.
+  const playing = new Set<string>();
   const want: string[] = [];
-  const push = (id: string | null | undefined) => {
-    if (id && id !== manager.featured && !want.includes(id) && want.length < videoConfig.readyCap) want.push(id);
-  };
   if (opts.enabled) {
-    push(scored.find((r) => r.s.id !== manager.featured)?.s.id);
-    const dir = opts.direction >= 0 ? 1 : -1;
-    const ahead = SECTIONS.filter((s) => (s.sMid - opts.s) * dir > 0 && Math.abs(s.sMid - opts.s) < 14).sort(
-      (a, b) => Math.abs(a.sMid - opts.s) - Math.abs(b.sMid - opts.s),
-    );
-    push(ahead[0]?.id);
-    if (now < manager.lastFeaturedUntil) push(manager.lastFeatured);
+    const here = nearestStore(opts.s);
+    if (here) {
+      const row = SECTIONS.filter((x) => x.side === here.side).sort((x, y) => x.sMid - y.sMid);
+      const k = row.indexOf(here);
+      for (const n of [row[k - 1], here, row[k + 1]]) if (n) playing.add(n.id);
+      const dir = opts.direction >= 0 ? 1 : -1;
+      for (const n of [row[k + 2 * dir], row[k - 2 * dir]]) if (n && want.length < videoConfig.readyCap) want.push(n.id);
+    }
+    if (manager.featured && !playing.has(manager.featured) && playing.size < PLAYING_CAP) playing.add(manager.featured);
   }
 
   for (const slot of slots.values()) {
-    if (slot.id === manager.featured) setState(slot, "playing", opts.paused);
+    if (playing.has(slot.id)) setState(slot, "playing", opts.paused);
     else if (want.includes(slot.id)) setState(slot, "ready", true);
     else setState(slot, "dormant", true);
   }

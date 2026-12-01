@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import type { PlacedSection } from "@/lib/config/sections";
-import { useMallStore } from "@/lib/bridge/mallStore";
 import { useTutorial } from "@/lib/bridge/tutorialStore";
 import {
   CAMPAIGN_SECONDS,
@@ -79,18 +78,39 @@ function getStaticOverlay(s: PlacedSection) {
   return o.tex;
 }
 
-/** The single animated overlay canvas, owned by whichever store is featured. */
-const live = (() => {
+/** Animated title canvases, one per playing screen (at most four play at once). */
+interface Live {
+  c: HTMLCanvasElement;
+  tex: THREE.CanvasTexture;
+  owner: string | null;
+  acc: number;
+  elapsed: number;
+  used: number;
+}
+const livePool: Live[] = [];
+function liveFor(id: string): Live | null {
   if (typeof document === "undefined") return null;
-  const c = document.createElement("canvas");
-  c.width = 768;
-  c.height = 432;
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.minFilter = THREE.LinearFilter;
-  tex.generateMipmaps = false;
-  return { c, tex, owner: null as string | null, acc: 0, elapsed: 0 };
-})();
+  let l = livePool.find((x) => x.owner === id);
+  if (l) return l;
+  const now = performance.now();
+  l = livePool.find((x) => now - x.used > 400);
+  if (!l && livePool.length < 4) {
+    const c = document.createElement("canvas");
+    c.width = 768;
+    c.height = 432;
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.minFilter = THREE.LinearFilter;
+    tex.generateMipmaps = false;
+    l = { c, tex, owner: null, acc: 0, elapsed: 0, used: now };
+    livePool.push(l);
+  }
+  if (!l) return null;
+  l.owner = id;
+  l.acc = OVERLAY_UPDATE_INTERVAL;
+  l.elapsed = 0;
+  return l;
+}
 
 const dark = new THREE.Color("#151312");
 
@@ -119,8 +139,7 @@ export function LcdScreen({
     g.getWorldPosition(world);
     camera.getWorldPosition(eye);
     const dist = world.distanceTo(eye);
-    const featured = useMallStore.getState().featuredId === section.id;
-    const video = featured ? liveTexture(section.id) : null;
+    const video = liveTexture(section.id);
 
     // screen picture
     let map: THREE.Texture | null = null;
@@ -140,12 +159,9 @@ export function LcdScreen({
 
     // campaign titles
     let overlay: THREE.Texture | null = null;
-    if (featured && live) {
-      if (live.owner !== section.id) {
-        live.owner = section.id;
-        live.acc = OVERLAY_UPDATE_INTERVAL;
-        live.elapsed = 0;
-      }
+    const live = video ? liveFor(section.id) : null;
+    if (live) {
+      live.used = performance.now();
       live.elapsed += dt;
       live.acc += dt;
       if (live.acc >= OVERLAY_UPDATE_INTERVAL) {

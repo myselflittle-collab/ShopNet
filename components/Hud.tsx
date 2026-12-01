@@ -32,6 +32,7 @@ const STEPS = {
 export function Hud() {
   const ready = useMallStore((s) => s.ready);
   const entered = useMallStore((s) => s.entered);
+  const ledMode = useMallStore((s) => s.ledMode);
   const mode = useMallStore((s) => s.mode);
   const lookMode = useMallStore((s) => s.lookMode);
   const locked = useMallStore((s) => s.locked);
@@ -129,13 +130,20 @@ export function Hud() {
       )}
       {doneFlash && walking && entered && (
         <div className="tour-card is-done" role="status" aria-live="polite">
-          <p className="tour-text">{coarse ? "Tour complete. Tap any boutique to shop it." : "Tour complete. Click any boutique to shop it. Press Look around to move your view again."}</p>
+          <p className="tour-text">{coarse ? "Tour complete. Tap a store's screen to shop it." : "Tour complete. Click a store's screen to shop it. Press Look around to move your view again."}</p>
         </div>
       )}
 
       {entered && walking && step === 6 && lookMode === "stopped" && (
         <button type="button" className="look-around" onClick={() => lookBridge.resume()}>
           Look around
+        </button>
+      )}
+
+      {entered && walking && (
+        <button type="button" className="led-chip" onClick={() => useMallStore.getState().cycleLed()} title="Change the walkway light colour (C)">
+          <span className="led-dot" data-mode={ledMode} aria-hidden />
+          Lights · {ledMode}
         </button>
       )}
 

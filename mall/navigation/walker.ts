@@ -6,7 +6,7 @@ import { PATH_LENGTH, pointAt } from "@/lib/config/path";
  * headYaw is a continuous (unwrapped) angle, so full turns never snap at 180° or 360°.
  * While the customer walks without touching the look controls, the head eases back to look straight
  * down the centreline (ahead or back, whichever way they are walking), so bends never point the
- * view at a wall. Any look input pauses that for a moment.
+ * view at a wall. The return is slow (3–4 s of walking) and any look input pauses it.
  */
 export interface Pose {
   s: number;
@@ -20,12 +20,12 @@ export const TUNING = {
   /** with Shift held */
   fastSpeed: 3.2,
   /** velocity added per pixel of wheel / trackpad scroll */
-  wheelImpulse: 0.014,
+  wheelImpulse: 0.024,
   /** velocity added per pixel of vertical finger swipe (swipe UP = forward, like scrolling down) */
-  swipeImpulse: 0.03,
-  maxSpeed: 3.2,
+  swipeImpulse: 0.045,
+  maxSpeed: 4.6,
   /** coasting decay after scroll input stops, 1/s */
-  damping: 2.4,
+  damping: 1.8,
   turnSpeedKeys: 1.9,
   /** radians per pixel of mouse / trackpad movement (raw, unsmoothed) */
   mouseSensitivity: 0.0026,
@@ -33,9 +33,9 @@ export const TUNING = {
   touchSensitivity: 0.0058,
   pitchLimit: (55 * Math.PI) / 180,
   /** seconds without look input before walking re-centres the view on the path */
-  alignDelay: 0.6,
-  /** re-centring rate while walking, 1/s */
-  alignRate: 3.2,
+  alignDelay: 1.0,
+  /** re-centring rate while walking, 1/s — about 3–4 s of walking to come fully back to centre */
+  alignRate: 0.75,
 } as const;
 
 export const START_S = 2.0;
@@ -66,6 +66,8 @@ export const walker = {
   turnedRight: 0,
   /** seconds since the last look input (mouse, swipe, arrow keys) */
   lookIdle: 0,
+  /** bumped by setPose so the smoothed camera view jumps instead of gliding */
+  teleports: 0,
 };
 
 /** The unwrapped head yaw that looks straight along the path in the current facing direction. */
@@ -85,6 +87,7 @@ export function setPose(p: Pose) {
   walker.pitch = p.pitch;
   walker.vel = 0;
   walker.pad = 0;
+  walker.teleports++;
 }
 
 export function resetLimits() {

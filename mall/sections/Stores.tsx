@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { BACK_D, FRONT_D, MALL } from "@/lib/config/mall";
 import { offsetAt, pointAt } from "@/lib/config/path";
@@ -9,7 +9,8 @@ import { SECTIONS, lcdLocal, type PlacedSection } from "@/lib/config/sections";
 import { facadeReturns } from "@/lib/config/architecture";
 import { useMallStore } from "@/lib/bridge/mallStore";
 import { useTutorial } from "@/lib/bridge/tutorialStore";
-import { getHerringbone, getStoreWallpaper, getWalnutSlats } from "@/mall/scene/materialTextures";
+import { getHerringbone, getReliefWall, getWalnutSlats } from "@/mall/scene/materialTextures";
+import { HoloOffers } from "./HoloOffers";
 import { LcdScreen } from "@/mall/video/LcdScreen";
 
 const H = MALL.ceiling;
@@ -30,8 +31,6 @@ const shared = (() => {
       women: new THREE.MeshStandardMaterial({ map: repeated(getHerringbone("light"), 3.2), roughness: 0.32, envMapIntensity: 0.7 }),
       men: new THREE.MeshStandardMaterial({ map: repeated(getHerringbone("smoked"), 3.2), roughness: 0.3, envMapIntensity: 0.7 }),
     },
-    marble: new THREE.MeshStandardMaterial({ color: "#f1ede6", roughness: 0.12, metalness: 0.02, envMapIntensity: 1 }),
-    bronze: new THREE.MeshStandardMaterial({ color: "#3b3129", metalness: 0.7, roughness: 0.35, envMapIntensity: 0.8 }),
     downlight: new THREE.MeshBasicMaterial({ color: "#fff3dc", toneMapped: false }),
     light: new THREE.MeshBasicMaterial({ color: "#ffe7c2", toneMapped: false }),
   };
@@ -62,8 +61,13 @@ function signTexture(s: PlacedSection) {
     g.save();
     g.shadowColor = `rgba(255,196,120,${alpha})`;
     g.shadowBlur = blur;
-    g.fillStyle = "#ffe2b0";
-    g.font = '600 78px Georgia, "Times New Roman", serif';
+    const leaf = g.createLinearGradient(0, 40, 0, 120);
+    leaf.addColorStop(0, "#fff3d2");
+    leaf.addColorStop(0.45, "#e9c47e");
+    leaf.addColorStop(0.55, "#c99a4e");
+    leaf.addColorStop(1, "#f6dca0");
+    g.fillStyle = leaf;
+    g.font = '600 78px "Didot", "Bodoni 72", Georgia, "Times New Roman", serif';
     if ("letterSpacing" in g) (g as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = "10px";
     g.fillText(title, w / 2, 82);
     g.restore();
@@ -79,6 +83,43 @@ function signTexture(s: PlacedSection) {
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
   return t;
+}
+
+/** Gold-leaf sign with a light sweep and sparkle that come alive when the customer is near or looks at it. */
+function signMaterial(map: THREE.Texture) {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+    uniforms: { uMap: { value: map }, uGlow: { value: 0 }, uTime: { value: 0 }, uOpacity: { value: 1 } },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uMap;
+      uniform float uGlow;
+      uniform float uTime;
+      uniform float uOpacity;
+      varying vec2 vUv;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      void main() {
+        vec4 t = texture2D(uMap, vUv);
+        float phase = fract(uTime / 2.8) * 2.0 - 0.5;
+        float sweep = exp(-pow((vUv.x - vUv.y * 0.3 - phase) * 8.0, 2.0));
+        vec2 cell = floor(vUv * vec2(160.0, 30.0));
+        float tw = step(0.992, hash(cell + floor(uTime * 5.0)));
+        float solid = smoothstep(0.55, 0.9, t.a);
+        vec3 c = t.rgb * (0.82 + 0.38 * uGlow);
+        c += vec3(1.0, 0.92, 0.75) * sweep * uGlow * 1.3 * solid;
+        c += vec3(1.0, 0.97, 0.9) * tw * uGlow * solid * 1.2;
+        gl_FragColor = vec4(c, t.a * uOpacity);
+      }
+    `,
+  });
 }
 
 function quadGeometry(pts: [number, number][], y: number) {
@@ -98,13 +139,30 @@ function StoreUnitImpl({ s }: { s: PlacedSection }) {
   const backMid = { x: (back.l.x + back.r.x) / 2, z: (back.l.z + back.r.z) / 2 };
   const backLen = Math.hypot(back.r.x - back.l.x, back.r.z - back.l.z) - MALL.fin;
   const backAngle = -Math.atan2(back.r.z - back.l.z, back.r.x - back.l.x);
-  const wallpaper = useMemo(() => getStoreWallpaper(s.gender, s.id), [s.gender, s.id]);
-  const backMat = useMemo(
-    () => new THREE.MeshStandardMaterial({ map: wallpaper, color: s.gender === "women" ? "#efe4dc" : "#d9dbdd", roughness: 0.7 }),
-    [wallpaper, s.gender],
-  );
+  // sculpted 3D wall panels behind the screen
+  const backMat = useMemo(() => {
+    const r = getReliefWall(s.gender);
+    const rep = (t: THREE.Texture | undefined) => {
+      if (!t) return null;
+      const c = t.clone();
+      c.wrapS = c.wrapT = THREE.RepeatWrapping;
+      c.repeat.set(backLen / 1.4, H / 1.4);
+      c.needsUpdate = true;
+      return c;
+    };
+    return new THREE.MeshStandardMaterial({
+      map: rep(r?.map),
+      normalMap: rep(r?.normalMap),
+      normalScale: new THREE.Vector2(1.1, 1.1),
+      color: "#ffffff",
+      roughness: s.gender === "women" ? 0.78 : 0.42,
+      metalness: s.gender === "women" ? 0.02 : 0.35,
+      envMapIntensity: 0.6,
+    });
+  }, [s.gender, backLen]);
   const sign = useMemo(() => signTexture(s), [s]);
-  const signMat = useMemo(() => new THREE.MeshBasicMaterial({ map: sign, transparent: true, toneMapped: false, depthWrite: false }), [sign]);
+  const signMat = useMemo(() => signMaterial(sign), [sign]);
+  const washMat = useMemo(() => new THREE.MeshBasicMaterial({ color: "#ffd9a0", toneMapped: false }), []);
   const floor = useMemo(
     () =>
       quadGeometry(
@@ -114,7 +172,7 @@ function StoreUnitImpl({ s }: { s: PlacedSection }) {
           [back.r.x - 0.1, back.r.z + 0.05],
           [back.l.x + 0.1, back.l.z + 0.05],
         ],
-        0.006,
+        0.012,
       ),
     [hf, back.l.x, back.l.z, back.r.x, back.r.z],
   );
@@ -122,26 +180,52 @@ function StoreUnitImpl({ s }: { s: PlacedSection }) {
     () => () => {
       sign.dispose();
       signMat.dispose();
+      backMat.map?.dispose();
+      backMat.normalMap?.dispose();
       backMat.dispose();
+      washMat.dispose();
       floor.dispose();
     },
-    [sign, signMat, backMat, floor],
+    [sign, signMat, backMat, washMat, floor],
   );
 
   // W1 stays softly lit behind its scrim until the tutorial's last step
   const isW1 = s.id === W1_ID;
   const signRef = useRef<THREE.Mesh>(null);
   const lightRef = useRef<THREE.Mesh>(null);
-  useFrame(() => {
+  const camera = useThree((st) => st.camera);
+  const glint = useRef(0);
+  const tmp = useMemo(() => ({ p: new THREE.Vector3(), f: new THREE.Vector3() }), []);
+  useFrame((clock, dt) => {
+    // the nameplate wakes up when the customer is near it or looks at it
+    const sg = signRef.current;
+    if (sg) {
+      sg.getWorldPosition(tmp.p);
+      const dist = tmp.p.distanceTo(camera.position);
+      let target = 0;
+      if (dist < 16) {
+        camera.getWorldDirection(tmp.f);
+        const dir = tmp.p.sub(camera.position).normalize();
+        const look = THREE.MathUtils.smoothstep(tmp.f.dot(dir), 0.93, 0.99);
+        const near = THREE.MathUtils.smoothstep(9 - dist, 0, 5);
+        target = Math.max(near, look * THREE.MathUtils.smoothstep(16 - dist, 0, 4));
+      }
+      glint.current += (target - glint.current) * Math.min(1, dt * 2.5);
+      signMat.uniforms.uGlow.value = glint.current;
+      signMat.uniforms.uTime.value = clock.clock.elapsedTime;
+      washMat.color.setRGB(1, 0.85, 0.63).multiplyScalar(0.45 + 0.75 * glint.current);
+    }
     if (!isW1) return;
     const t = useTutorial.getState();
     const k = t.revealed ? Math.min(1, (performance.now() - t.revealAt) / 1600) : 0;
     const level = 0.35 + 0.65 * k;
-    if (signRef.current) (signRef.current.material as THREE.MeshBasicMaterial).opacity = level;
+    signMat.uniforms.uOpacity.value = level;
     if (lightRef.current) (lightRef.current.material as THREE.MeshBasicMaterial).color.setScalar(level);
   });
   const lightMat = useMemo(() => (isW1 ? m.light.clone() : m.light), [isW1, m.light]);
-  const signMatFinal = useMemo(() => (isW1 ? signMat.clone() : signMat), [isW1, signMat]);
+  const boardW = hf * 2 + 0.02;
+  const boardH = H - PORTAL_H;
+  const frameInset = 0.07;
 
   return (
     <group position={[s.origin.x, 0, s.origin.z]} rotation-y={s.rotationY}>
@@ -157,15 +241,30 @@ function StoreUnitImpl({ s }: { s: PlacedSection }) {
           <boxGeometry args={[0.05, PORTAL_H, 0.24]} />
         </mesh>
       ))}
-      {/* glossy header board with glowing category name */}
-      <mesh position={[0, PORTAL_H + (H - PORTAL_H) / 2, -0.15]} material={m.lacquer[s.gender]}>
-        <boxGeometry args={[hf * 2 + 0.02, H - PORTAL_H, 0.3]} />
+      {/* lacquered nameplate board: brass soffit edge, inset brass frame, gold-leaf name with a light sweep */}
+      <mesh position={[0, PORTAL_H + boardH / 2, -0.15]} material={m.lacquer[s.gender]}>
+        <boxGeometry args={[boardW, boardH, 0.3]} />
       </mesh>
-      <mesh position={[0, PORTAL_H + 0.015, -0.15]} material={m.brass}>
-        <boxGeometry args={[hf * 2 + 0.02, 0.03, 0.32]} />
+      {/* soffit edge sits just below the board (no coplanar faces, so no shimmer) */}
+      <mesh position={[0, PORTAL_H - 0.012, -0.15]} material={m.brass}>
+        <boxGeometry args={[boardW, 0.03, 0.33]} />
       </mesh>
-      <mesh ref={signRef} position={[0, PORTAL_H + 0.58, 0.006]} material={signMatFinal}>
-        <planeGeometry args={[Math.min(3.6, hf * 2 - 0.3), Math.min(3.6, hf * 2 - 0.3) * (192 / 1024)]} />
+      {/* warm wash along the underside of the board */}
+      <mesh position={[0, PORTAL_H - 0.03, 0.005]} material={washMat}>
+        <boxGeometry args={[boardW - 0.2, 0.012, 0.012]} />
+      </mesh>
+      {[
+        [0, boardH - frameInset, boardW - 2 * frameInset, 0.022],
+        [0, frameInset, boardW - 2 * frameInset, 0.022],
+        [-(boardW / 2 - frameInset), boardH / 2, 0.022, boardH - 2 * frameInset + 0.022],
+        [boardW / 2 - frameInset, boardH / 2, 0.022, boardH - 2 * frameInset + 0.022],
+      ].map(([x, y, w, h], i) => (
+        <mesh key={i} position={[x, PORTAL_H + y, 0.008]} material={m.brass}>
+          <boxGeometry args={[w, h, 0.018]} />
+        </mesh>
+      ))}
+      <mesh ref={signRef} position={[0, PORTAL_H + 0.58, 0.022]} material={signMat}>
+        <planeGeometry args={[Math.min(3.6, boardW - 0.4), Math.min(3.6, boardW - 0.4) * (192 / 1024)]} />
       </mesh>
       {/* interior */}
       <mesh geometry={floor} material={m.floor[s.gender]} />
@@ -176,6 +275,7 @@ function StoreUnitImpl({ s }: { s: PlacedSection }) {
         <boxGeometry args={[backLen - 0.5, 0.04, 0.05]} />
       </mesh>
       <LcdScreen section={s} position={lcdLocal(s)} rotationY={backAngle} />
+      <HoloOffers s={s} />
       {isW1 && <Scrim s={s} />}
     </group>
   );
@@ -266,53 +366,34 @@ export function Fins() {
   );
 }
 
-/** A low marble display table (two in the 8 m boutiques) and two ceiling downlights per store, instanced. */
+/** Ceiling downlights in every store, instanced. (The display tables became holographic offer screens.) */
 export function Fixtures() {
-  const items = useMemo(() => {
-    const tops: THREE.Matrix4[] = [];
-    const bases: THREE.Matrix4[] = [];
-    const lights: THREE.Matrix4[] = [];
+  const lights = useMemo(() => {
+    const out: THREE.Matrix4[] = [];
     const parent = new THREE.Object3D();
     const o = new THREE.Object3D();
-    const add = (list: THREE.Matrix4[], x: number, y: number, z: number, sx: number, sy: number, sz: number, rx = 0) => {
-      o.position.set(x, y, z);
-      o.rotation.set(rx, 0, 0);
-      o.scale.set(sx, sy, sz);
-      o.updateMatrix();
-      list.push(new THREE.Matrix4().multiplyMatrices(parent.matrixWorld, o.matrix));
-    };
     for (const s of SECTIONS) {
       parent.position.set(s.origin.x, 0, s.origin.z);
       parent.rotation.set(0, s.rotationY, 0);
       parent.updateMatrixWorld(true);
-      const xs = s.width > 4 ? [-2, 2] : [0];
-      for (const x of xs) {
-        add(tops, x, 0.74, -1.55, 1.5, 0.06, 0.7);
-        add(bases, x, 0.36, -1.55, 1.1, 0.72, 0.36);
+      for (const x of s.width > 4 ? [-2.6, 0, 2.6] : [-0.9, 0.9]) {
+        o.position.set(x, H - 0.005, -1.8);
+        o.rotation.set(Math.PI / 2, 0, 0);
+        o.scale.set(0.22, 0.22, 1);
+        o.updateMatrix();
+        out.push(new THREE.Matrix4().multiplyMatrices(parent.matrixWorld, o.matrix));
       }
-      for (const x of s.width > 4 ? [-2.6, 0, 2.6] : [-0.9, 0.9]) add(lights, x, H - 0.005, -1.8, 0.22, 0.22, 1, Math.PI / 2);
     }
-    return { tops, bases, lights };
+    return out;
   }, []);
-  const t = useRef<THREE.InstancedMesh>(null);
-  const b = useRef<THREE.InstancedMesh>(null);
   const l = useRef<THREE.InstancedMesh>(null);
-  const box = useMemo(() => new THREE.BoxGeometry(1, 1, 1), []);
   const disc = useMemo(() => new THREE.CircleGeometry(0.5, 24), []);
   useLayoutEffect(() => {
-    items.tops.forEach((m, i) => t.current?.setMatrixAt(i, m));
-    items.bases.forEach((m, i) => b.current?.setMatrixAt(i, m));
-    items.lights.forEach((m, i) => l.current?.setMatrixAt(i, m));
-    for (const r of [t, b, l]) if (r.current) r.current.instanceMatrix.needsUpdate = true;
-  }, [items]);
+    lights.forEach((m, i) => l.current?.setMatrixAt(i, m));
+    if (l.current) l.current.instanceMatrix.needsUpdate = true;
+  }, [lights]);
   if (!shared) return null;
-  return (
-    <group>
-      <instancedMesh ref={t} args={[box, shared.marble, items.tops.length]} />
-      <instancedMesh ref={b} args={[box, shared.bronze, items.bases.length]} />
-      <instancedMesh ref={l} args={[disc, shared.downlight, items.lights.length]} />
-    </group>
-  );
+  return <instancedMesh ref={l} args={[disc, shared.downlight, lights.length]} />;
 }
 
 /** All boutiques. Featured state is read inside each LCD; nothing here re-renders per frame. */

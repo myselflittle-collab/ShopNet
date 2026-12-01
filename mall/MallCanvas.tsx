@@ -12,6 +12,7 @@ import { Stores } from "./sections/Stores";
 import { Controls } from "./navigation/Controls";
 import { HoverController } from "./interaction/HoverController";
 import { LcdPreview } from "./interaction/LcdPreview";
+import { FloorHologram } from "./sections/FloorHologram";
 import { HoverLight } from "./interaction/HoverLight";
 import { walker } from "./navigation/walker";
 import { registerTutorialCamera, tickTutorial } from "./navigation/tutorialLogic";
@@ -82,7 +83,7 @@ export default function MallCanvas() {
       frameloop={mode === "shop" ? "demand" : "always"}
       dpr={[1, 1.75]}
       gl={{ antialias: true, powerPreference: "high-performance" }}
-      camera={{ fov: 62, near: 0.05, far: 90, position: [0, 1.62, -2] }}
+      camera={{ fov: 62, near: 0.1, far: 90, position: [0, 1.62, -2] }}
       onCreated={({ gl }) => {
         gl.toneMapping = THREE.ACESFilmicToneMapping;
         gl.toneMappingExposure = 1.05;
@@ -103,6 +104,7 @@ export default function MallCanvas() {
       <Director />
       <HoverController />
       <LcdPreview />
+      <FloorHologram />
       <ReadySignal />
     </Canvas>
   );

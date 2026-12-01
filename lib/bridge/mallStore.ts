@@ -10,6 +10,10 @@ export type MallMode = "walking" | "opening" | "shop" | "returning";
  */
 export type LookMode = "free" | "stopped";
 
+/** colour scenes for the walkway light strips */
+export const LED_MODES = ["Champagne", "Spectrum", "Rose", "Ice"] as const;
+export type LedMode = (typeof LED_MODES)[number];
+
 interface MallState {
   mode: MallMode;
   hoveredId: string | null;
@@ -25,6 +29,8 @@ interface MallState {
   /** the store whose campaign is featured (playing) */
   featuredId: string | null;
   shopVisible: boolean;
+  ledMode: LedMode;
+  cycleLed: () => void;
   setEntered: () => void;
   setLookMode: (m: LookMode) => void;
   setLocked: (v: boolean) => void;
@@ -53,6 +59,8 @@ function loadPose(): Pose | null {
 
 export const useMallStore = create<MallState>((set) => ({
   mode: "walking",
+  ledMode: "Champagne",
+  cycleLed: () => set((st) => ({ ledMode: LED_MODES[(LED_MODES.indexOf(st.ledMode) + 1) % LED_MODES.length] })),
   hoveredId: null,
   savedPose: loadPose(),
   pendingRoute: null,

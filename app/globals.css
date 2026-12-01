@@ -439,3 +439,19 @@ input:focus-visible { outline: 2px solid var(--color-gold); outline-offset: 2px;
   .tour-text { font-size: 16px; padding-inline: 18px; }
   .tour-card { bottom: calc(18px + env(safe-area-inset-bottom)); width: min(74vw, 420px); margin-left: max(12px, env(safe-area-inset-left)); margin-right: auto; }
 }
+
+/* walkway light colour switch */
+.led-chip {
+  position: fixed; z-index: 18; left: max(18px, env(safe-area-inset-left)); bottom: calc(22px + env(safe-area-inset-bottom));
+  display: inline-flex; align-items: center; gap: 9px;
+  padding: 9px 16px 9px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em;
+  background: rgb(24 21 19 / 0.72); color: #fbf4e8; border: 1px solid rgb(227 182 107 / 0.45);
+  backdrop-filter: blur(6px); cursor: pointer;
+}
+.led-chip:hover { border-color: rgb(227 182 107 / 0.9); }
+.led-dot { width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 10px currentColor; }
+.led-dot[data-mode="Champagne"] { background: #ffd28a; color: #ffd28a; }
+.led-dot[data-mode="Spectrum"] { background: conic-gradient(#ff5f6d, #ffc371, #7cff8a, #5fd3ff, #b07cff, #ff5f6d); color: #fff; }
+.led-dot[data-mode="Rose"] { background: #ff7fa8; color: #ff7fa8; }
+.led-dot[data-mode="Ice"] { background: #7fd8ff; color: #7fd8ff; }
+@media (max-width: 640px) { .led-chip { bottom: calc(86px + env(safe-area-inset-bottom)); } }

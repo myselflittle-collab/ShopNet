@@ -156,14 +156,18 @@ test("walking without looking around re-centres the view on the path (ahead or b
   fresh(30, 0.6);
   walker.lookIdle = 10;
   walker.pitch = 0.3;
-  for (let i = 0; i < 20; i++) addWheel(-60);
+  walker.keys.add("KeyW");
   run(1.5);
+  assert.ok(Math.abs(walker.headYaw) > 0.12, `re-centring must be gradual, got ${walker.headYaw}`);
+  run(4);
+  walker.keys.clear();
   assert.ok(Math.abs(walker.headYaw) < 0.05, `expected ~0, got ${walker.headYaw}`);
   assert.ok(Math.abs(walker.pitch) < 0.05);
   fresh(60, Math.PI + 0.5);
   walker.lookIdle = 10;
-  for (let i = 0; i < 20; i++) addWheel(-60);
-  run(1.5);
+  walker.keys.add("KeyW");
+  run(6);
+  walker.keys.clear();
   assert.ok(Math.abs(walker.headYaw - Math.PI) < 0.05, `expected ~π, got ${walker.headYaw}`);
 });
 

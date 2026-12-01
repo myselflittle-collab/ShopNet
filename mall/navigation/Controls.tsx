@@ -31,6 +31,10 @@ const AXIS_LOCK_PX = 8;
  *  - touch: swipe LEFT looks left, swipe RIGHT looks right, swipe UP walks forward (axis-locked)
  * The body only ever moves along the centreline; the camera is never moved or turned automatically.
  */
+/** 1/s — how quickly the visible view catches up with look input */
+const LOOK_GLIDE = 14;
+const view = { yaw: walker.headYaw, pitch: walker.pitch, teleports: -1 };
+
 export function Controls() {
   const gl = useThree((s) => s.gl);
   const camera = useThree((s) => s.camera);
@@ -190,6 +194,10 @@ export function Controls() {
         else resumeLook();
         return;
       }
+      if (e.code === "KeyC") {
+        store().cycleLed();
+        return;
+      }
       if (!keys.includes(e.code)) return;
       e.preventDefault();
       walker.keys.add(e.code);
@@ -249,8 +257,18 @@ export function Controls() {
     }
     if (useMallStore.getState().mode === "walking") stepWalker(dt);
     const p = pointAt(walker.s);
+    // the head follows mouse / swipe input through a short glide, so looking around feels smooth
+    if (view.teleports !== walker.teleports) {
+      view.teleports = walker.teleports;
+      view.yaw = walker.headYaw;
+      view.pitch = walker.pitch;
+    } else {
+      const k = 1 - Math.exp(-LOOK_GLIDE * Math.min(dt, 0.1));
+      view.yaw += (walker.headYaw - view.yaw) * k;
+      view.pitch += (walker.pitch - view.pitch) * k;
+    }
     camera.position.set(p.x, MALL.eyeHeight, p.z);
-    camera.rotation.set(walker.pitch, p.yaw + walker.headYaw, 0, "YXZ");
+    camera.rotation.set(view.pitch, p.yaw + view.yaw, 0, "YXZ");
   }, -1);
 
   return null;
