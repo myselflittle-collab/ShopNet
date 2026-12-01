@@ -171,10 +171,18 @@ export function storeToWorld(s: PlacedSection, lx: number, lz: number): Vec2 {
   return { x: s.origin.x + lx * c + lz * n, z: s.origin.z - lx * n + lz * c };
 }
 
-/** Where the LCD sits in the store frame (centre of the back wall, facing the walkway). */
+/**
+ * The store's back wall is its screen: centre of the wall in the store frame, facing the walkway.
+ * (The screen covers the whole wall between the side fins, floor to ceiling.)
+ */
 export function lcdLocal(s: PlacedSection) {
-  const z = (s.backLeft.z + s.backRight.z) / 2 + 0.16;
-  return { x: (s.backLeft.x + s.backRight.x) / 2, y: 2.04, z };
+  const z = (s.backLeft.z + s.backRight.z) / 2 + 0.03;
+  return { x: (s.backLeft.x + s.backRight.x) / 2, y: MALL.ceiling / 2, z };
+}
+
+/** Size of the wall screen in metres. */
+export function lcdSize(s: PlacedSection) {
+  return { w: Math.hypot(s.backRight.x - s.backLeft.x, s.backRight.z - s.backLeft.z) - MALL.fin, h: MALL.ceiling };
 }
 
 /** Camera pose on the centreline facing the middle of a store (deep links). */

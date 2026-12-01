@@ -5,11 +5,11 @@ import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { BACK_D, FRONT_D, MALL } from "@/lib/config/mall";
 import { offsetAt, pointAt } from "@/lib/config/path";
-import { SECTIONS, lcdLocal, type PlacedSection } from "@/lib/config/sections";
+import { SECTIONS, lcdLocal, lcdSize, type PlacedSection } from "@/lib/config/sections";
 import { facadeReturns } from "@/lib/config/architecture";
 import { useMallStore } from "@/lib/bridge/mallStore";
 import { useTutorial } from "@/lib/bridge/tutorialStore";
-import { getHerringbone, getReliefWall, getWalnutSlats } from "@/mall/scene/materialTextures";
+import { getHerringbone, getWalnutSlats } from "@/mall/scene/materialTextures";
 import { HoloOffers } from "./HoloOffers";
 import { LcdScreen } from "@/mall/video/LcdScreen";
 
@@ -139,27 +139,6 @@ function StoreUnitImpl({ s }: { s: PlacedSection }) {
   const backMid = { x: (back.l.x + back.r.x) / 2, z: (back.l.z + back.r.z) / 2 };
   const backLen = Math.hypot(back.r.x - back.l.x, back.r.z - back.l.z) - MALL.fin;
   const backAngle = -Math.atan2(back.r.z - back.l.z, back.r.x - back.l.x);
-  // sculpted 3D wall panels behind the screen
-  const backMat = useMemo(() => {
-    const r = getReliefWall(s.gender);
-    const rep = (t: THREE.Texture | undefined) => {
-      if (!t) return null;
-      const c = t.clone();
-      c.wrapS = c.wrapT = THREE.RepeatWrapping;
-      c.repeat.set(backLen / 1.4, H / 1.4);
-      c.needsUpdate = true;
-      return c;
-    };
-    return new THREE.MeshStandardMaterial({
-      map: rep(r?.map),
-      normalMap: rep(r?.normalMap),
-      normalScale: new THREE.Vector2(1.1, 1.1),
-      color: "#ffffff",
-      roughness: s.gender === "women" ? 0.78 : 0.42,
-      metalness: s.gender === "women" ? 0.02 : 0.35,
-      envMapIntensity: 0.6,
-    });
-  }, [s.gender, backLen]);
   const sign = useMemo(() => signTexture(s), [s]);
   const signMat = useMemo(() => signMaterial(sign), [sign]);
   const washMat = useMemo(() => new THREE.MeshBasicMaterial({ color: "#ffd9a0", toneMapped: false }), []);
@@ -180,13 +159,10 @@ function StoreUnitImpl({ s }: { s: PlacedSection }) {
     () => () => {
       sign.dispose();
       signMat.dispose();
-      backMat.map?.dispose();
-      backMat.normalMap?.dispose();
-      backMat.dispose();
       washMat.dispose();
       floor.dispose();
     },
-    [sign, signMat, backMat, washMat, floor],
+    [sign, signMat, washMat, floor],
   );
 
   // W1 stays softly lit behind its scrim until the tutorial's last step
@@ -268,13 +244,10 @@ function StoreUnitImpl({ s }: { s: PlacedSection }) {
       </mesh>
       {/* interior */}
       <mesh geometry={floor} material={m.floor[s.gender]} />
-      <mesh position={[backMid.x, H / 2, backMid.z + 0.02]} rotation-y={backAngle} material={backMat}>
-        <planeGeometry args={[backLen, H]} />
-      </mesh>
       <mesh ref={lightRef} position={[backMid.x, H - 0.08, backMid.z + 0.35]} rotation-y={backAngle} material={lightMat}>
         <boxGeometry args={[backLen - 0.5, 0.04, 0.05]} />
       </mesh>
-      <LcdScreen section={s} position={lcdLocal(s)} rotationY={backAngle} />
+      <LcdScreen section={s} position={lcdLocal(s)} rotationY={backAngle} size={lcdSize(s)} />
       <HoloOffers s={s} />
       {isW1 && <Scrim s={s} />}
     </group>

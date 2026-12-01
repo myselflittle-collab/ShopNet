@@ -2,14 +2,48 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
-import { FRONT_D, MALL } from "@/lib/config/mall";
-import { PATH_BOUNDS, PATH_LENGTH, PLAZA, pointAt } from "@/lib/config/path";
+import { CORE_D, FRONT_D, MALL } from "@/lib/config/mall";
+import { PATH_BOUNDS, PATH_LENGTH, PLAZA, offsetAt, pointAt } from "@/lib/config/path";
 import { WALLS, leftEdge, rightEdge, type WallKind, type WallRun } from "@/lib/config/architecture";
 import { mergeGeometries, placements, stripGeometry, wallGeometry } from "./ribbons";
 import { Seating, type SeatingRun } from "./Seating";
 import { LedStrips } from "./LedStrips";
 import { EntranceAds } from "./EntranceAds";
+import { Aquarium, type TankSpec } from "./Aquarium";
 import { getFlutedStone, getPolishedStoneTexture, getShopnetWallpaper, getStoreWallpaper } from "./materialTextures";
+
+/** The ocean aquariums replace the atrium (core) wall of each lobe, between its tapers. */
+const [, FOYER_END_S, ARC1_S, , , ARC2_E, EXIT_S] = PATH_BOUNDS;
+const LOBE_R = 14;
+export const TANKS: TankSpec[] = [
+  {
+    s0: FOYER_END_S + 1.8,
+    s1: PLAZA.start - 0.3,
+    sign: -1,
+    centre: offsetAt((ARC1_S + PLAZA.start - 5) / 2, -LOBE_R),
+    glassR: LOBE_R - CORE_D,
+    seed: 11,
+  },
+  {
+    s0: PLAZA.end + 0.3,
+    s1: EXIT_S - 1.2,
+    sign: 1,
+    centre: offsetAt((PLAZA.end + 5 + ARC2_E) / 2, LOBE_R),
+    glassR: LOBE_R - CORE_D,
+    seed: 23,
+  },
+];
+
+/** Wall runs with the aquarium stretches cut out of the core walls. */
+const WALL_PIECES: WallRun[] = WALLS.flatMap((w) => {
+  if (w.kind !== "core") return [w];
+  const t = TANKS.find((k) => k.s0 < w.s1 && k.s1 > w.s0);
+  if (!t) return [w];
+  const out: WallRun[] = [];
+  if (t.s0 > w.s0 + 0.01) out.push({ ...w, key: `${w.key}-a`, s1: t.s0 });
+  if (t.s1 < w.s1 - 0.01) out.push({ ...w, key: `${w.key}-b`, s0: t.s1 });
+  return out;
+});
 
 const H = MALL.ceiling;
 
@@ -83,12 +117,13 @@ export function Shell() {
       <mesh name="ceiling" geometry={ceiling} material={m.ceiling} />
       <mesh geometry={centreLight} material={m.lightLine} />
       <mesh geometry={coves} material={m.coveWarm} />
-      {WALLS.map((w) => (
+      {WALL_PIECES.map((w) => (
         <WallPiece key={w.key} run={w} materials={m} />
       ))}
       <AtriumEdge materials={m} />
       <Entrances materials={m} />
       <LedStrips />
+      <Aquarium tanks={TANKS} />
       <EntranceAds />
     </group>
   );

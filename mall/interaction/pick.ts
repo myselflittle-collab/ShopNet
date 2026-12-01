@@ -2,13 +2,11 @@ import * as THREE from "three";
 import { blocked, occluderSegments, type Segment } from "@/lib/config/architecture";
 import { pointAt } from "@/lib/config/path";
 import { MALL } from "@/lib/config/mall";
-import { SECTIONS, lcdLocal, type PlacedSection } from "@/lib/config/sections";
-import { FRAME_HEIGHT, FRAME_WIDTH } from "@/mall/video/campaignOverlay";
+import { SECTIONS, lcdLocal, lcdSize, type PlacedSection } from "@/lib/config/sections";
 import { walker } from "@/mall/navigation/walker";
 
 /**
- * The only hotspot of a boutique is its campaign screen (LCD). Each screen is a rectangle on the
- * store's back wall; a ray counts only when it lands inside that rectangle and no wall stands between.
+ * The only hotspot of a boutique is its campaign screen — the whole back wall; a ray counts only when it lands inside that rectangle and no wall stands between.
  */
 export interface LcdFrame {
   s: PlacedSection;
@@ -61,7 +59,8 @@ export function pickStore(camera: THREE.Camera, ndc: THREE.Vector2): PlacedSecti
     local.copy(ray.ray).applyMatrix4(f.inv);
     if (local.direction.z >= 0) continue; // looking at the back of the screen
     if (!local.intersectPlane(plane, hit)) continue;
-    if (Math.abs(hit.x) > FRAME_WIDTH / 2 + PAD || Math.abs(hit.y) > FRAME_HEIGHT / 2 + PAD) continue;
+    const size = lcdSize(f.s);
+    if (Math.abs(hit.x) > size.w / 2 + PAD || Math.abs(hit.y) > size.h / 2 + PAD) continue;
     const d = hit.distanceTo(local.origin);
     if (d >= bestD || d >= MAX_DISTANCE) continue;
     hit.applyMatrix4(f.matrix);

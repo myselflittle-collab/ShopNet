@@ -2,8 +2,7 @@
 
 import * as THREE from "three";
 import { blocked, occluderSegments, type Segment } from "@/lib/config/architecture";
-import { SECTIONS, lcdLocal, storeToWorld, type PlacedSection } from "@/lib/config/sections";
-import { SCREEN_WIDTH } from "./campaignOverlay";
+import { SECTIONS, lcdLocal, lcdSize, storeToWorld, type PlacedSection } from "@/lib/config/sections";
 
 /**
  * Campaign video lifecycle (locked VID-001…004).
@@ -39,7 +38,7 @@ function lcdSamples(s: PlacedSection) {
   let pts = samples.get(s.id);
   if (!pts) {
     const l = lcdLocal(s);
-    pts = [-0.48, -0.24, 0, 0.24, 0.48].map((f) => storeToWorld(s, l.x + f * SCREEN_WIDTH, l.z));
+    pts = [-0.48, -0.24, 0, 0.24, 0.48].map((f) => storeToWorld(s, l.x + f * lcdSize(s).w, l.z));
     samples.set(s.id, pts);
     const a = storeToWorld(s, 0, 0);
     const b = storeToWorld(s, 0, 1);

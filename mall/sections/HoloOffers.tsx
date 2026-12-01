@@ -11,22 +11,16 @@ import { HOLO_SANS, HOLO_SERIF, drawCover, holoImage, hologramMaterial } from ".
 
 const CW = 512;
 const CH = 1536;
-const PANE_W = 1.0;
-const PANE_H = 0.78;
+const PANE_W = 1.35;
+const PANE_H = 1.2;
+const PANE_Y = 0.75;
 const NEAR = 15;
 
-const plinth = (() => {
-  if (typeof document === "undefined") return null;
-  return {
-    body: new THREE.MeshPhysicalMaterial({ color: "#121214", roughness: 0.15, metalness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05 }),
-    brass: new THREE.MeshStandardMaterial({ color: "#c9a56a", metalness: 0.9, roughness: 0.2 }),
-    emitter: new THREE.MeshBasicMaterial({ color: "#9fe8ff", toneMapped: false }),
-  };
-})();
-
-/** One continuous strip of offers, drawn so its top and bottom join when it loops. */
+/** One continuous strip of offers on dark glass, drawn so its top and bottom join when it loops. */
 function drawOffers(g: CanvasRenderingContext2D, s: PlacedSection, redraw: () => void) {
   g.clearRect(0, 0, CW, CH);
+  g.fillStyle = "rgba(10,16,22,0.5)";
+  g.fillRect(0, 0, CW, CH);
   const items = catalog.listBySection(s.id);
   const offers = [
     ...items.map((p) => ({
@@ -41,61 +35,85 @@ function drawOffers(g: CanvasRenderingContext2D, s: PlacedSection, redraw: () =>
   const slot = CH / offers.length;
   offers.forEach((o, k) => {
     const y = k * slot;
-    // divider
-    g.fillStyle = "rgba(160,235,255,0.35)";
-    g.fillRect(40, y + 6, CW - 80, 2);
-    const thumb = Math.min(118, slot - 40);
-    let tx = 40;
+    g.fillStyle = "rgba(255,226,168,0.4)";
+    g.fillRect(36, y + 4, CW - 72, 2);
+    const thumb = Math.min(124, slot - 36);
+    let tx = 36;
     if (o.p) {
       const img = holoImage(photoUrl(o.p.photos[0], 240), redraw);
-      g.save();
-      g.strokeStyle = "rgba(170,240,255,0.9)";
-      g.lineWidth = 3;
-      g.strokeRect(40, y + 24, thumb, thumb);
-      if (!drawCover(g, img, 42, y + 26, thumb - 4, thumb - 4)) {
-        g.fillStyle = "rgba(120,210,240,0.25)";
-        g.fillRect(42, y + 26, thumb - 4, thumb - 4);
+      if (!drawCover(g, img, 36, y + 22, thumb, thumb)) {
+        g.fillStyle = "rgba(255,255,255,0.15)";
+        g.fillRect(36, y + 22, thumb, thumb);
       }
-      g.restore();
-      tx = 40 + thumb + 22;
+      g.strokeStyle = "rgba(255,226,168,0.8)";
+      g.lineWidth = 2;
+      g.strokeRect(36, y + 22, thumb, thumb);
+      tx = 36 + thumb + 22;
     }
-    const maxW = CW - tx - 30;
-    g.fillStyle = "#e9fbff";
+    const maxW = CW - tx - 26;
+    g.fillStyle = "#ffffff";
     g.font = `700 40px ${HOLO_SANS}`;
-    g.fillText(o.title, tx, y + 64, maxW);
-    g.fillStyle = "#bdf1ff";
+    g.fillText(o.title, tx, y + 62, maxW);
+    g.fillStyle = "#e8eef2";
     g.font = `400 24px ${HOLO_SANS}`;
-    g.fillText(o.line, tx, y + 100, maxW);
-    g.fillStyle = "#ffe2a8";
-    g.font = `500 22px ${HOLO_SANS}`;
-    g.fillText(o.price, tx, y + 132, maxW);
+    g.fillText(o.line, tx, y + 98, maxW);
+    g.fillStyle = "#ffd99a";
+    g.font = `600 23px ${HOLO_SANS}`;
+    g.fillText(o.price, tx, y + 130, maxW);
   });
 }
 
 function drawHeader(g: CanvasRenderingContext2D, s: PlacedSection) {
   g.clearRect(0, 0, CW, 160);
-  g.fillStyle = "#ffe2a8";
+  g.fillStyle = "rgba(10,16,22,0.62)";
+  g.fillRect(0, 0, CW, 160);
+  g.fillStyle = "#ffd99a";
   g.font = `600 22px ${HOLO_SANS}`;
   g.letterSpacing = "6px";
-  g.fillText("TODAY'S OFFERS", 40, 52);
+  g.fillText("TODAY'S OFFERS", 36, 50);
   g.letterSpacing = "0px";
-  g.fillStyle = "#e9fbff";
-  g.font = `400 56px ${HOLO_SERIF}`;
-  g.fillText(s.label, 38, 118, CW - 80);
-  g.fillStyle = "rgba(160,235,255,0.6)";
-  g.fillRect(40, 140, CW - 80, 2);
+  g.fillStyle = "#ffffff";
+  g.font = `400 58px ${HOLO_SERIF}`;
+  g.fillText(s.label, 34, 120, CW - 70);
+  g.fillStyle = "rgba(255,226,168,0.7)";
+  g.fillRect(36, 146, CW - 72, 2);
+}
+
+/** Store-local pose of a hologram panel standing just off one side wall, facing into the store. */
+function sidePose(s: PlacedSection, side: -1 | 1) {
+  const inner = s.halfFront - 0.06;
+  const back = side < 0 ? s.backLeft : s.backRight;
+  const ax = side * inner;
+  const az = -0.2;
+  const bx = back.x - side * 0.06;
+  const bz = back.z;
+  const t = 0.52;
+  const mx = ax + (bx - ax) * t;
+  const mz = az + (bz - az) * t;
+  // inward normal (perpendicular to the wall, pointing toward the store centre)
+  let nx = -(bz - az);
+  let nz = bx - ax;
+  const l = Math.hypot(nx, nz);
+  nx /= l;
+  nz /= l;
+  if (nx * side > 0) {
+    nx = -nx;
+    nz = -nz;
+  }
+  const off = 0.12;
+  return { x: mx + nx * off, z: mz + nz * off, yaw: Math.atan2(nx, nz), len: Math.hypot(bx - ax, bz - az) };
 }
 
 /**
- * Free-standing holographic offers screen on a slim plinth (replaces the display table).
- * The store's offers scroll continuously from bottom to top; a fixed title sits above them.
+ * Holographic offers on both side walls of the store, in true colour on see-through dark glass.
+ * The store's offers scroll continuously from bottom to top (the two walls run out of step).
  * Canvases are only drawn once the customer comes near.
  */
-export function HoloOffers({ s, x = 0, z = -1.55 }: { s: PlacedSection; x?: number; z?: number }) {
+export function HoloOffers({ s }: { s: PlacedSection }) {
   const camera = useThree((st) => st.camera);
   const group = useRef<THREE.Group>(null);
   const state = useRef({ drawn: false, fade: 0 });
-  const { list, head, listMat, headMat } = useMemo(() => {
+  const { list, head, mats } = useMemo(() => {
     const lc = document.createElement("canvas");
     lc.width = CW;
     lc.height = CH;
@@ -105,26 +123,28 @@ export function HoloOffers({ s, x = 0, z = -1.55 }: { s: PlacedSection; x?: numb
     const list = new THREE.CanvasTexture(lc);
     list.wrapT = THREE.RepeatWrapping;
     list.colorSpace = THREE.SRGBColorSpace;
-    list.anisotropy = 4;
+    list.anisotropy = 8;
     const head = new THREE.CanvasTexture(hc);
     head.colorSpace = THREE.SRGBColorSpace;
-    const tint = "#8fe6ff";
-    return {
-      list,
-      head,
-      listMat: hologramMaterial(list, { tint, scroll: 0.03, window: 0.3, lines: 420 }),
-      headMat: hologramMaterial(head, { tint, lines: 140 }),
-    };
+    head.anisotropy = 8;
+    const mats = [0, 1].map(() => ({
+      list: hologramMaterial(list, { scroll: 0.025, window: 0.34, lines: 420 }),
+      head: hologramMaterial(head, { lines: 140 }),
+    }));
+    return { list, head, mats };
   }, []);
   useEffect(
     () => () => {
       list.dispose();
       head.dispose();
-      listMat.dispose();
-      headMat.dispose();
+      for (const m of mats) {
+        m.list.dispose();
+        m.head.dispose();
+      }
     },
-    [list, head, listMat, headMat],
+    [list, head, mats],
   );
+  const poses = useMemo(() => [sidePose(s, -1), sidePose(s, 1)], [s]);
   const world = useMemo(() => new THREE.Vector3(), []);
 
   useFrame((clock, dt) => {
@@ -132,8 +152,9 @@ export function HoloOffers({ s, x = 0, z = -1.55 }: { s: PlacedSection; x?: numb
     if (!g) return;
     g.getWorldPosition(world);
     const near = world.distanceTo(camera.position) < NEAR;
-    if (near && !state.current.drawn) {
-      state.current.drawn = true;
+    const st = state.current;
+    if (near && !st.drawn) {
+      st.drawn = true;
       const lg = (list.image as HTMLCanvasElement).getContext("2d");
       const hg = (head.image as HTMLCanvasElement).getContext("2d");
       const redraw = () => {
@@ -144,37 +165,32 @@ export function HoloOffers({ s, x = 0, z = -1.55 }: { s: PlacedSection; x?: numb
       if (hg) drawHeader(hg, s);
       head.needsUpdate = true;
     }
-    const st = state.current;
     st.fade += ((near ? 1 : 0) - st.fade) * Math.min(1, dt * 3);
     g.visible = st.fade > 0.01;
     const t = clock.clock.elapsedTime;
-    for (const m of [listMat, headMat]) {
-      m.uniforms.uTime.value = t;
-      m.uniforms.uOpacity.value = st.fade;
-    }
+    mats.forEach((m, i) => {
+      for (const x of [m.list, m.head]) {
+        x.uniforms.uTime.value = t + i * 9;
+        x.uniforms.uOpacity.value = st.fade;
+      }
+    });
   });
 
-  if (!plinth) return null;
   return (
-    <group position={[x, 0, z]}>
-      {/* plinth with a light emitter slot */}
-      <mesh position={[0, 0.05, 0]} material={plinth.body}>
-        <boxGeometry args={[PANE_W * 0.9, 0.1, 0.34]} />
-      </mesh>
-      <mesh position={[0, 0.101, 0]} material={plinth.brass}>
-        <boxGeometry args={[PANE_W * 0.9 + 0.02, 0.006, 0.36]} />
-      </mesh>
-      <mesh position={[0, 0.106, 0]} material={plinth.emitter}>
-        <boxGeometry args={[PANE_W * 0.82, 0.004, 0.03]} />
-      </mesh>
-      <group ref={group} visible={false}>
-        <mesh position={[0, 0.14 + PANE_H / 2, 0]} material={listMat} renderOrder={6}>
-          <planeGeometry args={[PANE_W, PANE_H]} />
-        </mesh>
-        <mesh position={[0, 0.14 + PANE_H + 0.12, 0]} material={headMat} renderOrder={6}>
-          <planeGeometry args={[PANE_W, PANE_W * (160 / CW)]} />
-        </mesh>
-      </group>
+    <group ref={group} visible={false}>
+      {poses.map((p, i) => {
+        const w = Math.min(PANE_W, p.len - 0.9);
+        return (
+          <group key={i} position={[p.x, 0, p.z]} rotation-y={p.yaw}>
+            <mesh position={[0, PANE_Y + PANE_H / 2, 0]} material={mats[i].list} renderOrder={6}>
+              <planeGeometry args={[w, PANE_H]} />
+            </mesh>
+            <mesh position={[0, PANE_Y + PANE_H + (w * 160) / CW / 2 + 0.02, 0]} material={mats[i].head} renderOrder={6}>
+              <planeGeometry args={[w, (w * 160) / CW]} />
+            </mesh>
+          </group>
+        );
+      })}
     </group>
   );
 }

@@ -7,11 +7,7 @@ import type { PlacedSection } from "@/lib/config/sections";
 import { useTutorial } from "@/lib/bridge/tutorialStore";
 import {
   CAMPAIGN_SECONDS,
-  FRAME_HEIGHT,
-  FRAME_WIDTH,
   OVERLAY_UPDATE_INTERVAL,
-  SCREEN_HEIGHT,
-  SCREEN_WIDTH,
   drawCampaignOverlay,
   getCampaign,
 } from "./campaignOverlay";
@@ -118,10 +114,12 @@ export function LcdScreen({
   section,
   position,
   rotationY,
+  size,
 }: {
   section: PlacedSection;
   position: { x: number; y: number; z: number };
   rotationY: number;
+  size: { w: number; h: number };
 }) {
   const camera = useThree((s) => s.camera);
   const group = useRef<THREE.Group>(null);
@@ -130,6 +128,20 @@ export function LcdScreen({
   useEffect(() => () => (screenMat.dispose(), overlayMat.dispose()), [screenMat, overlayMat]);
   const world = useMemo(() => new THREE.Vector3(), []);
   const eye = useMemo(() => new THREE.Vector3(), []);
+  // the whole wall is the screen: the 16:9 film is cover-cropped to the wall's shape through the UVs
+  const screenGeo = useMemo(() => {
+    const g = new THREE.PlaneGeometry(size.w, size.h);
+    const aspect = size.w / size.h;
+    const film = 16 / 9;
+    const ku = aspect < film ? aspect / film : 1;
+    const kv = aspect < film ? 1 : film / aspect;
+    const uv = g.getAttribute("uv") as THREE.BufferAttribute;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5 + (uv.getX(i) - 0.5) * ku, 0.5 + (uv.getY(i) - 0.5) * kv);
+    return g;
+  }, [size.w, size.h]);
+  useEffect(() => () => screenGeo.dispose(), [screenGeo]);
+  const overlayW = Math.min(size.w, size.h * 0.95 * (16 / 9));
+  const overlayY = 0.15;
   const campaign = useMemo(() => getCampaign(section), [section]);
   const isW1 = section.code === "W1";
 
@@ -185,22 +197,10 @@ export function LcdScreen({
 
   return (
     <group ref={group} position={[position.x, position.y, position.z]} rotation-y={rotationY}>
-      <mesh position={[0, 0, -0.06]}>
-        <boxGeometry args={[FRAME_WIDTH, FRAME_HEIGHT, 0.1]} />
-        <meshStandardMaterial color="#141210" metalness={0.6} roughness={0.3} />
+      <mesh geometry={screenGeo} material={screenMat} />
+      <mesh position={[0, overlayY, 0.01]} material={overlayMat}>
+        <planeGeometry args={[overlayW, (overlayW * 9) / 16]} />
       </mesh>
-      <mesh position={[0, 0, 0.002]} material={screenMat}>
-        <planeGeometry args={[SCREEN_WIDTH, SCREEN_HEIGHT]} />
-      </mesh>
-      <mesh position={[0, 0, 0.012]} material={overlayMat}>
-        <planeGeometry args={[SCREEN_WIDTH, SCREEN_HEIGHT]} />
-      </mesh>
-      {[-1, 1].map((k) => (
-        <mesh key={k} position={[k * (FRAME_WIDTH / 2 - 0.015), 0, 0.012]}>
-          <boxGeometry args={[0.035, FRAME_HEIGHT + 0.02, 0.035]} />
-          <meshStandardMaterial color="#e7c68f" emissive="#d8ad69" emissiveIntensity={0.7} metalness={0.68} roughness={0.24} />
-        </mesh>
-      ))}
     </group>
   );
 }

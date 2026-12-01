@@ -4,11 +4,11 @@ import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { useMallStore } from "@/lib/bridge/mallStore";
-import { SECTION_BY_ID } from "@/lib/config/sections";
+import { SECTION_BY_ID, lcdSize } from "@/lib/config/sections";
+import { MALL } from "@/lib/config/mall";
 import { catalog } from "@/lib/catalog/mockCatalog";
 import { inr } from "@/lib/catalog/productImage";
 import { photoUrl } from "@/lib/catalog/photos";
-import { SCREEN_HEIGHT, SCREEN_WIDTH } from "@/mall/video/campaignOverlay";
 import { LCD_FRAMES } from "./pick";
 
 const W = 1280;
@@ -154,7 +154,14 @@ export function LcdPreview() {
     };
     redraw();
     const f = LCD_FRAMES[hoveredId];
-    if (f && group.current) group.current.matrix.copy(f.matrix);
+    if (f && group.current) {
+      group.current.matrix.copy(f.matrix);
+      // a 16:9 card on the wall screen, centred near eye height
+      const w = Math.min(lcdSize(f.s).w - 0.4, 3.3);
+      const card = group.current.children[0];
+      card.scale.set(w, (w * 9) / 16, 1);
+      card.position.set(0, 1.85 - MALL.ceiling / 2, 0.03);
+    }
     return () => {
       alive = false;
     };
@@ -171,7 +178,7 @@ export function LcdPreview() {
   return (
     <group ref={group} matrixAutoUpdate={false} visible={false}>
       <mesh position={[0, 0, 0.03]} material={mat} renderOrder={5}>
-        <planeGeometry args={[SCREEN_WIDTH, SCREEN_HEIGHT]} />
+        <planeGeometry args={[1, 1]} />
       </mesh>
     </group>
   );
