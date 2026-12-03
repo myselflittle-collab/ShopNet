@@ -32,9 +32,11 @@ export interface TankSpec {
 }
 
 /**
- * The aquarium plates. `video` is optional: drop an MP4 into /public/aquarium and name it here;
- * the still `image` shows until the video is actually playing (and whenever video is unavailable).
+ * The aquarium plates (photographic stills). If /public/aquarium/wall.mp4 exists, that film plays on
+ * every panel of both tanks instead (each panel a different crop, some mirrored); the stills stay as
+ * the fallback while it loads or if the file is missing. Replace wall.mp4 and refresh to try another film.
  */
+export const WALL_VIDEO = "/aquarium/wall.mp4";
 export const AQUARIUM_PLATES: { image: string; video?: string }[] = [
   { image: "/aquarium/plate-1.webp" },
   { image: "/aquarium/plate-2.webp" },
@@ -88,45 +90,57 @@ function acquirePlates(): Plate[] {
   plateUsers++;
   if (plates) return plates;
   const loader = new THREE.TextureLoader();
-  plates = AQUARIUM_PLATES.map((p) => {
+  const list: Plate[] = AQUARIUM_PLATES.map((p) => {
     const tex = loader.load(p.image);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
-    const plate: Plate = { tex, video: null, videoTex: null, playing: false };
-    if (p.video) {
-      const v = document.createElement("video");
-      v.src = p.video;
-      v.muted = true;
-      v.loop = true;
-      v.playsInline = true;
-      v.preload = "auto";
-      v.addEventListener("playing", () => (plate.playing = true));
-      v.addEventListener("pause", () => (plate.playing = false));
-      v.addEventListener("error", () => {
-        plate.playing = false;
-        plate.video = null;
-      });
-      const vt = new THREE.VideoTexture(v);
-      vt.colorSpace = THREE.SRGBColorSpace;
+    return { tex, video: null, videoTex: null, playing: false };
+  });
+  plates = list;
+  const attach = (src: string, targets: Plate[]) => {
+    const v = document.createElement("video");
+    v.src = src;
+    v.muted = true;
+    v.loop = true;
+    v.playsInline = true;
+    v.preload = "auto";
+    const vt = new THREE.VideoTexture(v);
+    vt.colorSpace = THREE.SRGBColorSpace;
+    for (const plate of targets) {
       plate.video = v;
       plate.videoTex = vt;
     }
-    return plate;
-  });
-  return plates;
+    v.addEventListener("playing", () => targets.forEach((p) => (p.playing = true)));
+    v.addEventListener("pause", () => targets.forEach((p) => (p.playing = false)));
+    v.addEventListener("error", () =>
+      targets.forEach((p) => {
+        p.playing = false;
+        p.video = null;
+      }),
+    );
+  };
+  // one wall film for everything, if it is there (checked first so a missing file makes no video error)
+  fetch(WALL_VIDEO, { method: "HEAD", cache: "no-cache" })
+    .then((r) => {
+      if (plates !== list) return;
+      if (r.ok && (r.headers.get("content-type") ?? "").includes("video")) attach(WALL_VIDEO, list);
+      else AQUARIUM_PLATES.forEach((p, i) => p.video && attach(p.video, [list[i]]));
+    })
+    .catch(() => undefined);
+  return list;
 }
 function releasePlates() {
   plateUsers--;
   if (plateUsers > 0 || !plates) return;
-  for (const p of plates) {
-    p.tex.dispose();
-    p.videoTex?.dispose();
-    if (p.video) {
-      p.video.pause();
-      p.video.removeAttribute("src");
-      p.video.load();
-    }
-  }
+  const videos = new Set(plates.map((p) => p.video).filter(Boolean) as HTMLVideoElement[]);
+  const vts = new Set(plates.map((p) => p.videoTex).filter(Boolean) as THREE.VideoTexture[]);
+  for (const p of plates) p.tex.dispose();
+  vts.forEach((t) => t.dispose());
+  videos.forEach((v) => {
+    v.pause();
+    v.removeAttribute("src");
+    v.load();
+  });
   plates = null;
 }
 
@@ -347,11 +361,11 @@ function Tank({ t, frame, trim, lead }: { t: TankSpec; frame: THREE.Material; tr
     // the first tank decides playback for the shared videos: play only near either tank, never in a hidden tab
     if (lead) {
       const near = !document.hidden && registered.some(nearTank);
-      for (const p of plateList) {
-        if (!p.video) continue;
-        if (near && p.video.paused) p.video.play().catch(() => undefined);
-        else if (!near && !p.video.paused) p.video.pause();
-      }
+      const videos = new Set(plateList.map((p) => p.video).filter(Boolean) as HTMLVideoElement[]);
+      videos.forEach((v) => {
+        if (near && v.paused) v.play().catch(() => undefined);
+        else if (!near && !v.paused) v.pause();
+      });
     }
     plateList.forEach((p, i) => {
       const want = p.playing && p.videoTex ? p.videoTex : p.tex;

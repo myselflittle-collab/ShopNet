@@ -17,8 +17,10 @@ export const viewport: Viewport = {
 /** The 3D mall lives in the root layout, so it stays mounted while shop routes open over it. */
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
-      <body>
+    // Browser extensions (for example a downloader) may add attributes to <html>/<body> before React loads;
+    // that is not a ShopNet mismatch, so React is told not to warn about these two elements' attributes.
+    <html lang="en" suppressHydrationWarning>
+      <body suppressHydrationWarning>
         <MallRoot />
         {children}
       </body>

@@ -6,3 +6,6 @@ next-env.d.ts
 test-results/
 playwright-report/
 .env*.local
+
+# aquarium test film (large source files are swapped in by hand; the compressed final is added separately)
+/public/aquarium/wall.mp4
