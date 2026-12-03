@@ -12,10 +12,9 @@ import { stripGeometry, wallGeometry } from "./ribbons";
 /**
  * Ocean aquarium set into the atrium (core) wall of each lobe.
  *
- * The sea life is real footage (or, until the footage exists, photographic stills) shown on
- * panels a short way behind the glass, one panel between each pair of bronze mullions. Each panel
- * shows a different crop of a different plate (some mirrored, each at its own time offset), so the
- * 50 m wall never repeats side by side. In front of it, in real 3D: reflective glass, a few rising
+ * The sea life is real footage (or, until the footage exists, a photographic still) shown on one
+ * continuous screen a short way behind one uninterrupted pane of glass. The film runs along the
+ * curved wall at nearly its own proportions; each next copy is mirrored so every join is seamless. In front of it, in real 3D: reflective glass, a few rising
  * bubbles, a soft refraction wobble and caustic shimmer on the sand.
  *
  * Cost: two textures (or two decoding videos) for the whole mall and a few hundred triangles.
@@ -144,76 +143,79 @@ function releasePlates() {
   plates = null;
 }
 
-/** Panels between mullions on the picture plane; uv = crop of the plate, aEdge = 0..1 across the panel. */
-function panelGeometries(t: TankSpec, mullS: number[], plateCount: number) {
-  const r = rng(t.seed);
+/**
+ * One continuous screen along the whole tank on the picture plane. aAlong = metres along the wall,
+ * counted left-to-right as seen from the walkway.
+ */
+function screenGeometry(t: TankSpec) {
   const d = t.sign * (CORE_D + GAP);
-  const byPlate: THREE.BufferGeometry[][] = Array.from({ length: plateCount }, () => []);
-  for (let i = 0; i + 1 < mullS.length; i++) {
-    const a = mullS[i];
-    const b = mullS[i + 1];
-    const g = wallGeometry(a, b, () => d, SILL, TOP, { uScale: 1, vScale: 1 });
-    const span = Math.min(1, (b - a) / (TOP - SILL) / PLATE_ASPECT);
-    const u0 = r() * (1 - span);
-    const mirror = r() < 0.45;
-    const uv = g.getAttribute("uv") as THREE.BufferAttribute;
-    const edge = new Float32Array(uv.count);
-    const seed = new Float32Array(uv.count).fill(r() * 50);
-    // seen from the walkway, s runs right-to-left on the left-hand wall
-    const flip = t.sign > 0;
-    let total = 0;
-    for (let k = 0; k < uv.count; k++) total = Math.max(total, uv.getX(k)); // u = arc length along the panel
-    for (let k = 0; k < uv.count; k++) {
-      let f = uv.getX(k) / total;
-      if (flip) f = 1 - f;
-      edge[k] = f;
-      const fu = mirror ? 1 - f : f;
-      uv.setXY(k, u0 + fu * span, (uv.getY(k) - SILL) / (TOP - SILL));
-    }
-    g.setAttribute("aEdge", new THREE.BufferAttribute(edge, 1));
-    g.setAttribute("aSeed", new THREE.BufferAttribute(seed, 1));
-    byPlate[(i + t.seed) % plateCount].push(g);
+  const g = wallGeometry(t.s0, t.s1, () => d, SILL, TOP, { uScale: 1, vScale: 1 });
+  const uv = g.getAttribute("uv") as THREE.BufferAttribute;
+  let total = 0;
+  for (let k = 0; k < uv.count; k++) total = Math.max(total, uv.getX(k)); // u = arc length
+  const along = new Float32Array(uv.count);
+  // seen from the walkway, s runs right-to-left on the left-hand wall
+  for (let k = 0; k < uv.count; k++) {
+    along[k] = t.sign > 0 ? total - uv.getX(k) : uv.getX(k);
+    uv.setXY(k, uv.getX(k), (uv.getY(k) - SILL) / (TOP - SILL));
   }
-  return byPlate.map((list) => (list.length ? mergeGeometries(list)! : null));
+  g.setAttribute("aAlong", new THREE.BufferAttribute(along, 1));
+  return { geo: g, length: total };
 }
 
-function plateMaterial(map: THREE.Texture, time: { value: number }) {
+/**
+ * The film runs continuously along the wall at (nearly) its own proportions. Where one copy ends the
+ * next starts mirrored, so the join is seamless and the wall reads as a single screen.
+ */
+function screenMaterial(map: THREE.Texture, time: { value: number }, length: number) {
   return new THREE.ShaderMaterial({
-    uniforms: { uMap: { value: map }, uTime: time },
+    uniforms: {
+      uMap: { value: map },
+      uTime: time,
+      uTile: { value: 6 },
+      uOffset: { value: 0 },
+      uStill: { value: 1 },
+      uLength: { value: length },
+    },
     toneMapped: false,
     side: THREE.DoubleSide,
     vertexShader: /* glsl */ `
-      attribute float aEdge;
-      attribute float aSeed;
+      attribute float aAlong;
       varying vec2 vUv;
-      varying float vEdge;
-      varying float vSeed;
+      varying float vAlong;
       void main() {
         vUv = uv;
-        vEdge = aEdge;
-        vSeed = aSeed;
+        vAlong = aAlong;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }
     `,
     fragmentShader: /* glsl */ `
       uniform sampler2D uMap;
       uniform float uTime;
+      uniform float uTile;
+      uniform float uOffset;
+      uniform float uStill;
+      uniform float uLength;
       varying vec2 vUv;
-      varying float vEdge;
-      varying float vSeed;
+      varying float vAlong;
       ${CAUSTIC}
       void main() {
-        float t = uTime + vSeed;
-        // light refraction through moving water
-        vec2 uv = vUv + vec2(sin(vUv.y * 38.0 + t * 1.3), cos(vUv.x * 27.0 + t * 1.05)) * 0.0016;
+        float u = (vAlong + uOffset) / uTile;
+        float m = mod(u, 2.0);
+        float x = m < 1.0 ? m : 2.0 - m; // mirrored repeat: continuous at every join
+        vec2 uv = vec2(x, vUv.y);
+        // light refraction through moving water (a touch more on stills, which have no motion of their own)
+        uv += vec2(sin(vUv.y * 38.0 + uTime * 1.3 + vAlong), cos(vAlong * 6.0 + uTime * 1.05)) * mix(0.0008, 0.0016, uStill);
+        uv = clamp(uv, 0.001, 0.999);
         vec3 c = texture2D(uMap, uv).rgb;
-        // caustics dancing over the sand, light rays breathing in the upper water
-        float sand = smoothstep(0.32, 0.0, vUv.y);
-        c += c * aqCaustic(vec2(vUv.x * 9.0, vUv.y * 5.0) + vSeed, t * 0.45) * 0.45 * sand;
-        c *= 1.0 + 0.07 * sin(t * 0.6 + vUv.x * 14.0) * smoothstep(0.45, 1.0, vUv.y);
-        // depth: the water darkens toward the mullions
-        float e = smoothstep(0.0, 0.07, vEdge) * smoothstep(0.0, 0.07, 1.0 - vEdge);
-        c *= 0.7 + 0.3 * e;
+        if (uStill > 0.5) {
+          float sand = smoothstep(0.32, 0.0, vUv.y);
+          c += c * aqCaustic(vec2(vAlong * 1.8, vUv.y * 5.0), uTime * 0.45) * 0.45 * sand;
+          c *= 1.0 + 0.07 * sin(uTime * 0.6 + vAlong * 2.5) * smoothstep(0.45, 1.0, vUv.y);
+        }
+        // the water darkens only toward the two ends of the tank
+        float e = smoothstep(0.0, 1.2, vAlong) * smoothstep(0.0, 1.2, uLength - vAlong);
+        c *= 0.75 + 0.25 * e;
         gl_FragColor = vec4(c, 1.0);
         #include <colorspace_fragment>
       }
@@ -237,10 +239,10 @@ function Tank({ t, frame, trim, lead }: { t: TankSpec; frame: THREE.Material; tr
     const L = t.sign > 0 ? [plateD, glassD] : [glassD, plateD];
     const r = rng(t.seed + 5);
     const len = t.s1 - t.s0;
-    const n = Math.max(1, Math.round(len / 4.8));
-    const mullS = Array.from({ length: n + 1 }, (_, i) => t.s0 + (len * i) / n);
-    const panels = panelGeometries(t, mullS, plateList.length);
-    const panelMats = plateList.map((p) => plateMaterial(p.tex, time));
+    const screen = screenGeometry(t);
+    // each tank has its own still as fallback; with wall.mp4 both show the same film
+    const plate = plateList[(t.seed % plateList.length + plateList.length) % plateList.length];
+    const screenMat = screenMaterial(plate.tex, time, screen.length);
 
     // dark closing surfaces between glass and picture plane
     const darkMat = new THREE.MeshBasicMaterial({ color: "#04121a", side: THREE.DoubleSide });
@@ -324,7 +326,8 @@ function Tank({ t, frame, trim, lead }: { t: TankSpec; frame: THREE.Material; tr
     ])!;
     const fascia = wallGeometry(t.s0, t.s1, inward(0.03), TOP, H - 0.16, { uScale: 1 });
     const o = new THREE.Object3D();
-    const mullions = mullS.map((s) => {
+    // bronze frames only at the two ends: the glass between them is one uninterrupted pane
+    const mullions = [t.s0, t.s1].map((s) => {
       const p = offsetAt(s, glassD - t.sign * 0.02);
       const q = offsetAt(s + 0.01, glassD - t.sign * 0.02);
       o.position.set(p.x, (SILL + TOP) / 2, p.z);
@@ -333,13 +336,13 @@ function Tank({ t, frame, trim, lead }: { t: TankSpec; frame: THREE.Material; tr
       o.updateMatrix();
       return o.matrix.clone();
     });
-    return { panels, panelMats, shell, darkMat, bubbleGeo, bubbleMat, glass, glassMat, sill, fascia, mullions };
+    return { screen, plate, screenMat, shell, darkMat, bubbleGeo, bubbleMat, glass, glassMat, sill, fascia, mullions };
   }, [t, plateList, time, glassD, plateD]);
 
   useEffect(
     () => () => {
-      parts.panels.forEach((g) => g?.dispose());
-      parts.panelMats.forEach((m) => m.dispose());
+      parts.screen.geo.dispose();
+      parts.screenMat.dispose();
       for (const k of ["shell", "darkMat", "bubbleGeo", "bubbleMat", "glass", "glassMat", "sill", "fascia"] as const) parts[k].dispose();
     },
     [parts],
@@ -367,16 +370,24 @@ function Tank({ t, frame, trim, lead }: { t: TankSpec; frame: THREE.Material; tr
         else if (!near && !v.paused) v.pause();
       });
     }
-    plateList.forEach((p, i) => {
-      const want = p.playing && p.videoTex ? p.videoTex : p.tex;
-      const u = parts.panelMats[i].uniforms.uMap;
-      if (u.value !== want) u.value = want;
-    });
+    const p = parts.plate;
+    const video = p.playing && p.videoTex && p.video ? p.video : null;
+    const u = parts.screenMat.uniforms;
+    const want = video ? p.videoTex! : p.tex;
+    if (u.uMap.value !== want) u.uMap.value = want;
+    u.uStill.value = video ? 0 : 1;
+    // one copy of the film spans the wall at its own proportions, widened a little (the wall is very long)
+    const img = (want as THREE.Texture).image as { videoWidth?: number; width?: number; videoHeight?: number; height?: number } | undefined;
+    const w = img?.videoWidth || img?.width || 16;
+    const h = img?.videoHeight || img?.height || 9;
+    u.uTile.value = (TOP - SILL) * (w / h) * 1.25;
+    u.uOffset.value = t.seed * 3.7;
+
   });
 
   return (
     <group>
-      {parts.panels.map((g, i) => (g ? <mesh key={i} geometry={g} material={parts.panelMats[i]} /> : null))}
+      <mesh geometry={parts.screen.geo} material={parts.screenMat} />
       <mesh geometry={parts.shell} material={parts.darkMat} />
       <points geometry={parts.bubbleGeo} material={parts.bubbleMat} frustumCulled={false} renderOrder={3} />
       <mesh geometry={parts.glass} material={parts.glassMat} renderOrder={8} />
